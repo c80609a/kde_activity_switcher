@@ -1,5 +1,7 @@
 # kde-activity-switcher
 
+A compact picker pops up instantly in the middle of the screen, the way the classic Windows XP Alt+Tab switcher did. Your eyes never leave the centre: one small row shows where you are, where you came from and where you are going, and the switch happens as fast as you release the key.
+
 MRU-based KDE Activity switcher with a visual overlay. Press `Super+TAB` to open the picker; re-press `TAB` with `Super` still held to advance the selection; release `Super` to commit the switch.
 
 ![Picker overlay: three activities, the third one (XLand) selected](docs/picker-overlay.png)
