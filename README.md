@@ -2,6 +2,8 @@
 
 MRU-based KDE Activity switcher with a visual overlay. Press `Super+TAB` to open the picker; re-press `TAB` with `Super` still held to advance the selection; release `Super` to commit the switch.
 
+![Picker overlay: three activities, the third one (XLand) selected](docs/picker-overlay.png)
+
 Target environment: Kubuntu 26.04 / KDE Plasma 6.6 / Qt 6 / Wayland session.
 
 ## How it works on Wayland
