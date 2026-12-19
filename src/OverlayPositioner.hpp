@@ -1,12 +1,13 @@
 #pragma once
-#include <QPoint>
-#include <QSize>
 #include <QString>
 
+class QScreen;
+
+// Picks the monitor for the overlay by output name; the layer-shell compositor centres the overlay on it.
 class OverlayPositioner {
 public:
     explicit OverlayPositioner(QString targetScreenName);
-    QPoint centerFor(const QSize& overlaySize) const;
+    QScreen* targetScreen() const;
 
 private:
     QString targetName_;

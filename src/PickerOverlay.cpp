@@ -1,17 +1,18 @@
 #include "PickerOverlay.hpp"
 #include "AppConfig.hpp"
 
+#include <QDebug>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QLabel>
 #include <QPainter>
 #include <QPixmap>
+#include <QScreen>
 #include <QVBoxLayout>
-#include <QX11Info>
+#include <QWindow>
 
-#include <X11/Xatom.h>
-#include <X11/Xlib.h>
+#include <LayerShellQt/Window>
 
 namespace {
 QPixmap fallbackPixmap(const Activity& a) {
@@ -43,11 +44,9 @@ QPixmap iconFor(const Activity& a) {
 }  // namespace
 
 PickerOverlay::PickerOverlay(QWidget* parent) : QWidget(parent) {
-    setWindowFlags(Qt::FramelessWindowHint | Qt::Tool
-                   | Qt::WindowStaysOnTopHint
-                   | Qt::X11BypassWindowManagerHint);
+    setWindowFlags(Qt::FramelessWindowHint);
     setAttribute(Qt::WA_TranslucentBackground);
-    setAttribute(Qt::WA_ShowWithoutActivating);
+    setFocusPolicy(Qt::StrongFocus);
 
     outer_ = new QVBoxLayout(this);
     outer_->setContentsMargins(AppConfig::padding, AppConfig::padding,
@@ -67,6 +66,26 @@ PickerOverlay::PickerOverlay(QWidget* parent) : QWidget(parent) {
     label_->setAlignment(Qt::AlignCenter);
     label_->setStyleSheet("QLabel { color: white; background: transparent; font-size: 14px; }");
     outer_->addWidget(label_);
+
+    initLayerShell();
+}
+
+// A layer-shell surface on the overlay layer is visible on every virtual desktop and activity, and the
+// compositor centres it on its output; exclusive keyboard lets HotkeyController see the Super release.
+void PickerOverlay::initLayerShell() {
+    winId();
+    layerShell_ = LayerShellQt::Window::get(windowHandle());
+    if (!layerShell_) {
+        qWarning() << "LayerShellQt unavailable (not a Wayland session?)";
+        return;
+    }
+    layerShell_->setScope(QStringLiteral("kde-activity-switcher"));
+    layerShell_->setLayer(LayerShellQt::Window::LayerOverlay);
+    layerShell_->setAnchors(LayerShellQt::Window::AnchorNone);
+    layerShell_->setExclusiveZone(-1);
+    layerShell_->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityExclusive);
+    layerShell_->setActivateOnShow(true);
+    layerShell_->setWantsToBeOnActiveScreen(false);
 }
 
 void PickerOverlay::warmIconCache(const QList<Activity>& items) {
@@ -123,20 +142,8 @@ void PickerOverlay::setSelected(int index) {
     }
 }
 
-QSize PickerOverlay::computedSize() const { return sizeHint(); }
-
-void PickerOverlay::setAllDesktopsSticky() {
-    if (stickySet_) return;
-    Display* d = QX11Info::display();
-    if (!d) return;
-    Atom desktopAtom = XInternAtom(d, "_NET_WM_DESKTOP", False);
-    long value = 0xFFFFFFFFL;  // sentinel: all desktops
-    XChangeProperty(d, winId(), desktopAtom, XA_CARDINAL, 32,
-                    PropModeReplace, reinterpret_cast<unsigned char*>(&value), 1);
-    stickySet_ = true;
-}
-
-void PickerOverlay::showEvent(QShowEvent* e) {
-    QWidget::showEvent(e);
-    setAllDesktopsSticky();
+void PickerOverlay::showOn(QScreen* screen) {
+    if (layerShell_ && screen) layerShell_->setScreen(screen);
+    show();
+    activateWindow();
 }

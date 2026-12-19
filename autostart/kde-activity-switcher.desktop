@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=KDE Activity Switcher
-Comment=MRU-based Activity picker on Super+~
-Exec=/usr/local/bin/kde-activity-switcher
+Comment=MRU-based Activity picker on Super+Tab
+Exec=@CMAKE_INSTALL_FULL_BINDIR@/kde-activity-switcher
 X-KDE-autostart-phase=2
 OnlyShowIn=KDE;
 X-GNOME-Autostart-enabled=false

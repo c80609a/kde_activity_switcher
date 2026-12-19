@@ -1,34 +1,45 @@
 # kde-activity-switcher
 
-MRU-based KDE Activity switcher with a visual overlay. Press `Super+TAB` to open the picker; re-press `TAB` with `TAB` still held to advance the selection; release `Super` to commit the switch.
+MRU-based KDE Activity switcher with a visual overlay. Press `Super+TAB` to open the picker; re-press `TAB` with `Super` still held to advance the selection; release `Super` to commit the switch.
+
+Target environment: Kubuntu 26.04 / KDE Plasma 6.6 / Qt 6 / Wayland session.
+
+## How it works on Wayland
+
+- `HotkeyController` registers `Super+TAB` with KGlobalAccel (KWin): each Tab press arrives as a shortcut activation, each Tab release as `globalShortcutActiveChanged(false)`.
+- `PickerOverlay` is a LayerShellQt surface on the overlay layer with exclusive keyboard, so it is visible on every desktop and activity, and it receives the `Super` release.
+- `ActivityService` switches with `org.kde.ActivityManager` `SetCurrentActivity`. The KWin script `shareddesktopacrossactivities` (chezmoi `dotfilez`) keeps the current virtual desktop across the switch.
 
 ## Dependencies
 
 ```
-sudo apt install qtbase5-dev libqt5x11extras5-dev libx11-dev cmake g++
+sudo apt install qt6-base-dev libkf6globalaccel-dev liblayershellqtinterface-dev cmake g++
 ```
-
-Target environment: Kubuntu 20.04 / KDE Plasma 5.18 / Qt 5.12.8 / X11 session.
 
 ## Build
 
 ```
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$HOME/.local
 cmake --build build -j
 ```
 
 Binary: `build/kde-activity-switcher`.
 
+## Before the first run
+
+Plasma's own "Walk through activities" (plasmashell) owns `Meta+Tab` by default. Clear it in System Settings → Keyboard → Shortcuts, otherwise the switcher exits with "Super+Tab is taken by another global shortcut".
+
 ## Run
 
 ```
 ./build/kde-activity-switcher
+QT_LOGGING_RULES="kas.hotkey.debug=true" ./build/kde-activity-switcher   # print every chord event
 ```
 
 ## Smoke modes
 
 ```
-./build/kde-activity-switcher --list-screens       # prints 3 lines, one per monitor
+./build/kde-activity-switcher --list-screens       # prints one line per monitor (Wayland output names)
 ./build/kde-activity-switcher --probe-activities   # prints running activities + current
 ```
 
@@ -41,8 +52,8 @@ cd build && ctest --output-on-failure
 ## Install
 
 ```
-sudo cmake --install build   # installs /usr/local/bin/kde-activity-switcher
-cp autostart/kde-activity-switcher.desktop ~/.config/autostart/
+cmake --install build                                          # installs ~/.local/bin/kde-activity-switcher
+cp build/kde-activity-switcher.desktop ~/.config/autostart/
 ```
 
 Log out / log in — it starts automatically in KDE autostart phase 2.
@@ -56,6 +67,7 @@ Each line is independent and receives the frozen selected `Activity`. Comment ou
 ## Troubleshooting
 
 - **"Another instance is already running"** → a previous process is alive. `pgrep -af kde-activity-switcher` and kill if stale.
-- **"XGrabKey failed (BadAccess)"** → something else (KDE global shortcut, another grabber) owns `Super+TAB`. Check System Settings → Shortcuts.
-- **"XGrabKeyboard failed rc=..."** → another X11 client (TeamViewer, Synergy, a menu popup) has an active grab. Close it or retry.
-- **Overlay appears on the wrong monitor** → edit `AppConfig::targetScreenName` in `src/AppConfig.hpp` to match `xrandr --listmonitors` output name, rebuild.
+- **"Super+Tab is taken by another global shortcut"** → free `Meta+Tab` in System Settings → Shortcuts (see "Before the first run").
+- **"Overlay got no keyboard focus"** → the compositor did not give the overlay the keyboard; the chord was committed as a quick tap.
+- **Overlay appears on the wrong monitor** → edit `AppConfig::targetScreenName` in `src/AppConfig.hpp` to match the `--list-screens` name, rebuild.
+- **`qt.qpa.services: Failed to register with host portal`** at startup → harmless; the desktop portal has no `.desktop` app entry for `kde-activity-switcher`.

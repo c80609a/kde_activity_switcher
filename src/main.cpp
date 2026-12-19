@@ -30,7 +30,7 @@ static int probeActivities() {
         return 1;
     }
     auto items = svc.listRunning();
-    std::printf("running: %d\n", items.size());
+    std::printf("running: %d\n", int(items.size()));
     for (const auto& a : items) {
         std::printf("  %s  %s  [%s]\n",
                     a.id.toUtf8().constData(),
@@ -43,6 +43,11 @@ static int probeActivities() {
 
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
+    // KGlobalAccel files the Super+Tab shortcut under this component name in System Settings → Shortcuts.
+    app.setApplicationName(QStringLiteral("kde-activity-switcher"));
+    app.setApplicationDisplayName(QStringLiteral("Activity Switcher"));
+    app.setDesktopFileName(QStringLiteral("kde-activity-switcher"));
+    app.setQuitOnLastWindowClosed(false);
 
     const QStringList args = app.arguments();
     if (args.contains(QStringLiteral("--list-screens"))) return listScreens();

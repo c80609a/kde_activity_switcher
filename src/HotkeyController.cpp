@@ -1,134 +1,126 @@
 #include "HotkeyController.hpp"
 #include "AppConfig.hpp"
 
-#include <QCoreApplication>
-#include <QDebug>
-#include <QX11Info>
+#include <KGlobalAccel>
 
-#include <X11/XKBlib.h>
-#include <X11/Xlib.h>
-#include <xcb/xcb.h>
+#include <QAction>
+#include <QDebug>
+#include <QGuiApplication>
+#include <QKeyEvent>
+#include <QKeySequence>
+#include <QLoggingCategory>
+#include <QWidget>
+
+// Chord traces stay off unless QT_LOGGING_RULES="kas.hotkey.debug=true" is set.
+Q_LOGGING_CATEGORY(lcHotkey, "kas.hotkey", QtInfoMsg)
 
 namespace {
-    static int g_xErrorCount = 0;
-    static int (*g_prevHandler)(Display*, XErrorEvent*) = nullptr;
+    const QKeySequence kChord(Qt::META | Qt::Key_Tab);
 
-    int xErrorTrap(Display* d, XErrorEvent* e) {
-        g_xErrorCount++;
-        qWarning() << "X error:" << int(e->error_code)
-                   << "request:" << int(e->request_code);
-        return 0;
+    bool isSuperKey(int key) {
+        return key == Qt::Key_Meta || key == Qt::Key_Super_L || key == Qt::Key_Super_R;
     }
-
-    const unsigned int kLockVariants[] = {
-        0,
-        LockMask,
-        Mod2Mask,
-        LockMask | Mod2Mask,
-    };
 }
 
 HotkeyController::HotkeyController(QObject* parent) : QObject(parent) {
-    display_ = QX11Info::display();
-    if (!display_) {
-        qCritical() << "No X11 Display available";
-        return;
-    }
-    root_ = DefaultRootWindow(display_);
-    Bool supported = False;
-    XkbSetDetectableAutoRepeat(display_, True, &supported);
-    if (!supported) {
-        qWarning() << "XkbSetDetectableAutoRepeat not supported — held chord may oscillate";
-    }
-    connect(qApp, &QCoreApplication::aboutToQuit, this, &HotkeyController::onAboutToQuit);
+    action_ = new QAction(this);
+    action_->setObjectName(QStringLiteral("walk-activities-mru"));
+    action_->setText(QStringLiteral("Walk through activities (MRU picker)"));
+
+    focusTimeout_.setSingleShot(true);
+    focusTimeout_.setInterval(AppConfig::focusTimeoutMs);
+    superPoll_.setInterval(AppConfig::superPollMs);
+
+    connect(action_, &QAction::triggered, this, &HotkeyController::onShortcutPressed);
+    connect(KGlobalAccel::self(), &KGlobalAccel::globalShortcutActiveChanged,
+            this, &HotkeyController::onShortcutActiveChanged);
+    // Without keyboard focus the overlay cannot see Super being released, so the chord commits as a quick tap.
+    connect(&focusTimeout_, &QTimer::timeout, this, [this] {
+        qWarning() << "Overlay got no keyboard focus in" << AppConfig::focusTimeoutMs << "ms; committing chord";
+        finishChord();
+    });
+    connect(&superPoll_, &QTimer::timeout, this, &HotkeyController::checkSuperHeld);
 }
 
-HotkeyController::~HotkeyController() { releaseAllGrabs(); }
-
+// The function registers Super+Tab with KGlobalAccel and returns false if another component already owns it.
 bool HotkeyController::installGrabs() {
-    if (!display_) return false;
-
-    XSync(display_, False);
-    g_xErrorCount = 0;
-    g_prevHandler = XSetErrorHandler(xErrorTrap);
-
-    for (unsigned int lock : kLockVariants) {
-        XGrabKey(display_, AppConfig::tabKeycode, Mod4Mask | lock, root_,
-                 False, GrabModeAsync, GrabModeAsync);
-    }
-    XSync(display_, False);
-    XSetErrorHandler(g_prevHandler);
-
-    if (g_xErrorCount > 0) {
-        qCritical() << "XGrabKey failed (BadAccess); another client holds Super+Tab globally."
-                    << "Check System Settings → Shortcuts.";
-        // Release any partial grabs
-        for (unsigned int lock : kLockVariants) {
-            XUngrabKey(display_, AppConfig::tabKeycode, Mod4Mask | lock, root_);
-        }
-        XSync(display_, False);
+    KGlobalAccel::self()->setGlobalShortcut(action_, kChord);
+    if (!KGlobalAccel::self()->shortcut(action_).contains(kChord)) {
+        qCritical() << "Super+Tab is taken by another global shortcut (Plasma's \"Walk through activities\"?)."
+                    << "Clear it in System Settings → Shortcuts.";
         return false;
     }
-
-    grabsInstalled_ = true;
-    qApp->installNativeEventFilter(this);
     return true;
 }
 
-void HotkeyController::releaseAllGrabs() {
-    if (!display_) return;
-    if (keyboardGrabbed_) {
-        XUngrabKeyboard(display_, CurrentTime);
-        keyboardGrabbed_ = false;
-    }
-    if (grabsInstalled_) {
-        for (unsigned int lock : kLockVariants) {
-            XUngrabKey(display_, AppConfig::tabKeycode, Mod4Mask | lock, root_);
-        }
-        grabsInstalled_ = false;
-    }
-    XSync(display_, False);
+void HotkeyController::watchKeyboardSurface(QWidget* surface) {
+    surface_ = surface;
+    surface_->installEventFilter(this);
 }
 
-void HotkeyController::onAboutToQuit() { releaseAllGrabs(); }
-
-bool HotkeyController::nativeEventFilter(const QByteArray& eventType, void* message, long*) {
-    if (eventType != "xcb_generic_event_t") return false;
-    auto* ev = static_cast<xcb_generic_event_t*>(message);
-    const uint8_t type = ev->response_type & ~0x80;
-
-    if (type == XCB_KEY_PRESS) {
-        auto* ke = reinterpret_cast<xcb_key_press_event_t*>(ev);
-        if (ke->detail == AppConfig::tabKeycode && !keyboardGrabbed_
-            && (ke->state & XCB_MOD_MASK_4)) {
-            int rc = XGrabKeyboard(display_, root_, False,
-                                   GrabModeAsync, GrabModeAsync, ke->time);
-            if (rc != GrabSuccess) {
-                qWarning() << "XGrabKeyboard failed rc=" << rc
-                           << "— another X11 client holds a grab; abandoning this chord";
-                return true;
-            }
-            keyboardGrabbed_ = true;
-            emit chordPressed();
-            return true;
-        }
-        if (ke->detail == AppConfig::tabKeycode && keyboardGrabbed_) {
-            emit tabPressedAgain();
-            return true;
-        }
+// KWin sends a new press for every Tab tap; a press while Tab is still down is ignored as a repeat.
+void HotkeyController::onShortcutPressed() {
+    if (!chordActive_) {
+        chordActive_ = true;
+        tabDown_ = true;
+        focused_ = false;
+        qCDebug(lcHotkey) << "chordPressed";
+        focusTimeout_.start();
+        emit chordPressed();
+        return;
     }
-    if (type == XCB_KEY_RELEASE) {
-        auto* ke = reinterpret_cast<xcb_key_release_event_t*>(ev);
-        if (ke->detail == AppConfig::tabKeycode && keyboardGrabbed_) {
-            emit tabReleased();
-            return true;
+    if (tabDown_) return;
+    tabDown_ = true;
+    qCDebug(lcHotkey) << "tabPressedAgain";
+    emit tabPressedAgain();
+}
+
+void HotkeyController::onShortcutActiveChanged(QAction* action, bool active) {
+    if (action != action_ || active || !chordActive_ || !tabDown_) return;
+    tabDown_ = false;
+    qCDebug(lcHotkey) << "tabReleased";
+    emit tabReleased();
+}
+
+bool HotkeyController::eventFilter(QObject* watched, QEvent* event) {
+    if (watched != surface_ || !chordActive_) return QObject::eventFilter(watched, event);
+
+    switch (event->type()) {
+    case QEvent::WindowActivate:
+    case QEvent::FocusIn:
+        // Wayland sends the held modifiers right after keyboard focus enters, so the check runs on the next loop pass.
+        if (!focused_) {
+            focused_ = true;
+            focusTimeout_.stop();
+            superPoll_.start();
+            QTimer::singleShot(0, this, &HotkeyController::checkSuperHeld);
         }
-        if (ke->detail == AppConfig::superKeycode && keyboardGrabbed_) {
-            XUngrabKeyboard(display_, ke->time);
-            keyboardGrabbed_ = false;
-            emit allReleased();
-            return true;
-        }
+        break;
+    case QEvent::KeyRelease:
+        if (isSuperKey(static_cast<QKeyEvent*>(event)->key())) finishChord();
+        return true;
+    case QEvent::WindowDeactivate:
+        // Another surface took the keyboard, so the Super release can no longer be seen.
+        if (focused_) finishChord();
+        break;
+    default:
+        break;
     }
-    return false;
+    return QObject::eventFilter(watched, event);
+}
+
+void HotkeyController::checkSuperHeld() {
+    if (!chordActive_ || !focused_) return;
+    if (!(QGuiApplication::queryKeyboardModifiers() & Qt::MetaModifier)) finishChord();
+}
+
+void HotkeyController::finishChord() {
+    if (!chordActive_) return;
+    chordActive_ = false;
+    tabDown_ = false;
+    focused_ = false;
+    focusTimeout_.stop();
+    superPoll_.stop();
+    qCDebug(lcHotkey) << "allReleased";
+    emit allReleased();
 }
