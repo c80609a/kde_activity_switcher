@@ -24,6 +24,17 @@ int MruModel::indexOf(const QString& id) const {
     return -1;
 }
 
+// The functions below keep the MRU order and only replace the stored name or icon of one activity.
+void MruModel::updateName(const QString& id, const QString& name) {
+    const int i = indexOf(id);
+    if (i >= 0) items_[i].name = name;
+}
+
+void MruModel::updateIcon(const QString& id, const QString& icon) {
+    const int i = indexOf(id);
+    if (i >= 0) items_[i].icon = icon;
+}
+
 void MruModel::onExternalActivityChanged(const QString& id) {
     if (indexOf(id) < 0) {
         qWarning() << "MRU: unknown activity" << id << "— ignored";

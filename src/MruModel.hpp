@@ -18,6 +18,8 @@ public:
 
 public slots:
     void onExternalActivityChanged(const QString& id);
+    void updateName(const QString& id, const QString& name);
+    void updateIcon(const QString& id, const QString& icon);
 
 private:
     QList<Activity> items_;

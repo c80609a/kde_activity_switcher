@@ -25,9 +25,13 @@ namespace {
 }
 
 ActivityService::ActivityService(QObject* parent) : QObject(parent) {
-    QDBusConnection::sessionBus().connect(kService, kPath, kInterface,
-                                          QStringLiteral("CurrentActivityChanged"),
-                                          this, SLOT(onDBusCurrentActivityChanged(QString)));
+    auto bus = QDBusConnection::sessionBus();
+    bus.connect(kService, kPath, kInterface, QStringLiteral("CurrentActivityChanged"),
+                this, SLOT(onDBusCurrentActivityChanged(QString)));
+    bus.connect(kService, kPath, kInterface, QStringLiteral("ActivityNameChanged"),
+                this, SIGNAL(activityNameChanged(QString,QString)));
+    bus.connect(kService, kPath, kInterface, QStringLiteral("ActivityIconChanged"),
+                this, SIGNAL(activityIconChanged(QString,QString)));
 }
 
 // The function polls the session bus until kactivitymanagerd registers, which can lag behind autostart at login.

@@ -53,9 +53,11 @@ PickerOverlay::PickerOverlay(QWidget* parent) : QWidget(parent) {
                                AppConfig::padding, AppConfig::padding);
     outer_->setSpacing(AppConfig::padding / 2);
 
+    // Style rules are scoped by object name, because a bare `QFrame` rule also hits every tile and icon QLabel.
     iconHost_ = new QFrame(this);
+    iconHost_->setObjectName(QStringLiteral("iconHost"));
     iconHost_->setStyleSheet(
-        "QFrame { background-color: rgba(30,30,30,220); border-radius: 8px; }");
+        "QFrame#iconHost { background-color: rgba(30,30,30,220); border-radius: 8px; }");
     iconRow_ = new QHBoxLayout(iconHost_);
     iconRow_->setContentsMargins(AppConfig::padding, AppConfig::padding,
                                  AppConfig::padding, AppConfig::padding);
@@ -105,11 +107,13 @@ void PickerOverlay::prepare(const QList<Activity>& items, int selectedIndex) {
     clearTiles();
     for (const auto& a : items_) {
         auto* tile = new QFrame(iconHost_);
+        tile->setObjectName(QStringLiteral("tile"));
         tile->setFixedSize(AppConfig::iconSize + 2 * AppConfig::borderWidth,
                            AppConfig::iconSize + 2 * AppConfig::borderWidth);
+        // The stylesheet border already insets the tile contents, so a layout margin would shift the icon off centre.
         auto* lay = new QVBoxLayout(tile);
-        lay->setContentsMargins(AppConfig::borderWidth, AppConfig::borderWidth,
-                                AppConfig::borderWidth, AppConfig::borderWidth);
+        lay->setContentsMargins(0, 0, 0, 0);
+        lay->setAlignment(Qt::AlignCenter);
         auto* pic = new QLabel(tile);
         pic->setFixedSize(AppConfig::iconSize, AppConfig::iconSize);
         pic->setPixmap(iconFor(a));
@@ -119,11 +123,18 @@ void PickerOverlay::prepare(const QList<Activity>& items, int selectedIndex) {
         tiles_.append(tile);
     }
     setSelected(selected_);
+
+    // The icon row shrinks to its tiles, and the label spans the icon row width (TODO.md:67).
+    const QSize rowSize = iconHost_->sizeHint();
+    iconHost_->setFixedSize(rowSize);
+    label_->setFixedWidth(rowSize.width());
+
+    // The layer-shell surface keeps the size of the native window created in the constructor (Qt's default
+    // 640 px), so the overlay pins its size and asks the compositor for exactly that size.
     outer_->activate();
-    iconHost_->adjustSize();
-    adjustSize();
-    // Label spans the icon row width (TODO.md:67).
-    label_->setFixedWidth(iconHost_->width());
+    const QSize overlaySize = sizeHint();
+    setFixedSize(overlaySize);
+    if (layerShell_) layerShell_->setDesiredSize(overlaySize);
 }
 
 void PickerOverlay::setSelected(int index) {
@@ -132,9 +143,9 @@ void PickerOverlay::setSelected(int index) {
     for (int i = 0; i < tiles_.size(); ++i) {
         const bool on = (i == index);
         tiles_[i]->setStyleSheet(on
-            ? QStringLiteral("QFrame { border: %1px solid #4da6ff; border-radius: 4px; }")
+            ? QStringLiteral("QFrame#tile { border: %1px solid #4da6ff; border-radius: 4px; }")
                   .arg(AppConfig::borderWidth)
-            : QStringLiteral("QFrame { border: %1px solid transparent; }")
+            : QStringLiteral("QFrame#tile { border: %1px solid transparent; }")
                   .arg(AppConfig::borderWidth));
     }
     if (index >= 0 && index < items_.size()) {

@@ -39,6 +39,15 @@ private slots:
         QCOMPARE(m.indexOf("missing"), -1);
         QCOMPARE(m.indexOf("a"), 0);
     }
+    void updateIconAndNameKeepOrder() {
+        MruModel m;
+        m.seed({{"a","A","old"},{"b","B",""}}, "b");  // [b,a]
+        m.updateIcon("a", "new-icon");
+        m.updateName("a", "Renamed");
+        QCOMPARE(m.items()[1].icon, QString("new-icon"));
+        QCOMPARE(m.items()[1].name, QString("Renamed"));
+        QCOMPARE(m.items()[0].id, QString("b"));
+    }
 };
 
 QTEST_MAIN(TestMruModel)

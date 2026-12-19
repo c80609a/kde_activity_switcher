@@ -32,6 +32,8 @@ void ActivitySwitcherApp::wire() {
         }
         mru_.onExternalActivityChanged(id);
     });
+    connect(&service_, &ActivityService::activityNameChanged, &mru_, &MruModel::updateName);
+    connect(&service_, &ActivityService::activityIconChanged, &mru_, &MruModel::updateIcon);
 
     // The overlay window receives the keyboard while shown, so HotkeyController watches it for the Super release.
     hotkeys_.watchKeyboardSurface(&overlay_);
